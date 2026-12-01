@@ -211,18 +211,11 @@ def room():#4
 def dancer():#5
     return render_template('dancer.html')
 
-@app.route('/finale')
+@app.route("/finale")
 def finale():
-    
-    if request.headers.get('X-Forwarded-For'):
-        client_ip = request.headers.get('X-Forwarded-For').split(',')[0].strip()
-    else:
-        client_ip = request.remote_addr
-
-    if client_ip not in trapped_ips:
-        trapped_ips.append(client_ip)
-        
-    return render_template('finale.html', ip=client_ip, total=len(trapped_ips))
+  client_ip = get_real_ip()
+  _, total_trapped = register_ip(client_ip, trapped_ips, TRAPPED_FILE)
+  return render_template("finale.html", ip=client_ip, total=total_trapped)
 
 if __name__ == "__main__":
     print("=" * 35)
