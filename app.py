@@ -9,57 +9,83 @@ app = Flask(__name__)
 
 VISITED_FILE = "/tmp/visited_ips.txt"
 TRAPPED_FILE = "/tmp/trapped_ips.txt"
+TOTAL_HITS_FILE = "/tmp/total_hits.txt"
 ip_lock = threading.Lock()
 
 
 def get_real_ip():
-    """Возвращает IP клиента, переданный прокси, или адрес прямого подключения."""
-    forwarded_for = request.headers.get("X-Forwarded-For")
-    if forwarded_for:
-        return forwarded_for.split(",")[0].strip()
-    return request.remote_addr or "unknown"
+  #Возвращает IP клиента, переданный прокси, или адрес прямого подключения.
+  forwarded_for = request.headers.get("X-Forwarded-For")
+  if forwarded_for:
+    return forwarded_for.split(",")[0].strip()
+  return request.remote_addr or "unknown"
 
 
 def load_ip_set(filename):
-    """Безопасно загружает сохранённые IP из файла при старте сервера."""
-    if not os.path.exists(filename):
-        return set()
-    try:
-        with open(filename, "r", encoding="utf-8", errors="ignore") as f:
-            ip_set = set()
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                # Поддерживаем оба формата: "timestamp | ip" и просто "ip"
-                ip = line.split("|")[-1].strip()
-                if ip:
-                    ip_set.add(ip)
-            return ip_set
-    except Exception as e:
-        print(f"[WARNING] Не удалось прочитать {filename}: {e}", flush=True)
-        return set()
+  #Безопасно загружает сохранённые IP из файла при старте сервера.
+  if not os.path.exists(filename):
+    return set()
+  try:
+    with open(filename, "r", encoding="utf-8", errors="ignore") as f:
+      ip_set = set()
+      for line in f:
+        line = line.strip()
+        if not line:
+          continue
+        ip = line.split("|")[-1].strip()
+        if ip:
+          ip_set.add(ip)
+      return ip_set
+  except Exception as e:
+    print(f"[WARNING] Не удалось прочитать {filename}: {e}", flush=True)
+    return set()
 
 
 def register_ip(ip, ip_set, filename):
-    """Добавляет новый IP в множество и дописывает его в файл."""
-    if not ip or ip == "unknown":
-        return False, len(ip_set)
+  #Добавляет новый IP в множество и дописывает его в файл.
+  if not ip or ip == "unknown":
+    return False, len(ip_set)
 
-    with ip_lock:
-        is_new = ip not in ip_set
-        if is_new:
-            ip_set.add(ip)
-            try:
-                parent_dir = os.path.dirname(filename)
-                if parent_dir:
-                    os.makedirs(parent_dir, exist_ok=True)
-                with open(filename, "a", encoding="utf-8") as f:
-                    timestamp = datetime.utcnow().isoformat(timespec="seconds")
-                    f.write(f"{timestamp} | {ip}\n")
-            except Exception as e:
-                print(f"[WARNING] Не удалось записать в {filename}: {e}", flush=True)
-        return is_new, len(ip_set)
+  with ip_lock:
+    is_new = ip not in ip_set
+    if is_new:
+      ip_set.add(ip)
+      try:
+        parent_dir = os.path.dirname(filename)
+        if parent_dir:
+          os.makedirs(parent_dir, exist_ok=True)
+        with open(filename, "a", encoding="utf-8") as f:
+          timestamp = datetime.utcnow().isoformat(timespec="seconds")
+          f.write(f"{timestamp} | {ip}\n")
+      except Exception as e:
+        print(f"[WARNING] Не удалось записать в {filename}: {e}", flush=True)
+    return is_new, len(ip_set)
+
+
+def load_int(filename):
+  #Загружает целое число из файла счётчика.
+  if not os.path.exists(filename):
+    return 0
+  try:
+    with open(filename, "r", encoding="utf-8") as f:
+      return int(f.read().strip() or 0)
+  except Exception:
+    return 0
+
+
+def increment_total_hits():
+  #Увеличивает общий счётчик заходов на 1 и сохраняет в файл.
+  with ip_lock:
+    count = load_int(TOTAL_HITS_FILE) + 1
+    try:
+      parent_dir = os.path.dirname(TOTAL_HITS_FILE)
+      if parent_dir:
+        os.makedirs(parent_dir, exist_ok=True)
+      with open(TOTAL_HITS_FILE, "w", encoding="utf-8") as f:
+        f.write(str(count))
+    except Exception as e:
+      print(f"[WARNING] Не удалось записать {TOTAL_HITS_FILE}: {e}", flush=True)
+    return count
 
 
 visited_ips = load_ip_set(VISITED_FILE)
@@ -156,11 +182,10 @@ def room_action(): #2функ
     
     current_room = ROOM_DATA[room_name]
     response_text = ""
-    redirect_url = None # Флаг для перехода на скример/финал
+    redirect_url = None
 
     if action == 'talk':
         response_text = current_room.get('dialogue', '')
-        # Если мы в комнате танцора и игрок поговорил с ним — отправляем в финал
         if room_name == 'dancer':
             redirect_url = '/finale' 
             
@@ -188,7 +213,7 @@ def dancer():#5
 
 @app.route('/finale')
 def finale():
-    # Получаем реальный IP пользователя через прокси Render (или запасной локальный)
+    
     if request.headers.get('X-Forwarded-For'):
         client_ip = request.headers.get('X-Forwarded-For').split(',')[0].strip()
     else:
